@@ -73,10 +73,12 @@ in
   options.programs.contacts = {
     enable = lib.mkEnableOption "a local vCard store (vdir) and a loopback-only Radicale CardDAV server in front of it";
     vdir = lib.mkOption {
-      type = lib.types.str;
+      # Absolute only: Radicale expands `~` and resolves a relative path against its own cwd, but the activation's
+      # quoted `mkdir -p` does neither, so anything else stores cards somewhere other than the directory created.
+      type = lib.types.strMatching "/.*";
       default = "${config.home.homeDirectory}/.local/share/contacts";
       defaultText = lib.literalExpression ''"''${config.home.homeDirectory}/.local/share/contacts"'';
-      description = "The directory of .vcf files (RFC 6350 vdir) Radicale stores into and ingesters read.";
+      description = "The directory of .vcf files (RFC 6350 vdir) Radicale stores into and ingesters read. An absolute path (no `~`).";
     };
     remoteUser = lib.mkOption {
       type = lib.types.bool;

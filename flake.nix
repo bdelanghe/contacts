@@ -34,6 +34,9 @@
           assert !(off.launchd.agents ? radicale && off.launchd.agents.radicale.enable) && !(off.home.activation ? contactsVdir);
           assert on.launchd.agents.radicale.config.KeepAlive == true;
           assert lib.hasInfix "/Users/t/.local/share/contacts" on.home.activation.contactsVdir.data;
+          # vdir must be absolute: Radicale expands `~` and resolves relative paths itself, while the activation's quoted
+          # `mkdir -p` does neither, so a `~` or relative vdir would split the store from the directory that gets created.
+          assert lib.all (v: !(builtins.tryEval (hm { programs.contacts = { enable = true; vdir = v; }; }).programs.contacts.vdir).success) [ "~/Contacts" "Contacts" ];
           pkgs.runCommand "contacts-module-eval" { } ''
             grep -qx 'hosts = 127.0.0.1:5299' ${builtins.elemAt args 2}
             grep -qx 'filesystem_folder = /Users/t/.local/share/contacts' ${builtins.elemAt args 2}
