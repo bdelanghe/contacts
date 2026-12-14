@@ -48,6 +48,17 @@ let
   # If this ever binds anything but loopback, it needs auth before it does.
   port = cfg.port;
 
+  # history = true: the vdir is a git repository, so a deleted or overwritten card can be read back from any earlier change.
+  # Radicale formats the hook with %, so the command must not contain a bare %.
+  git = "${pkgs.git}/bin/git";
+  gitAs = "${git} -c user.name=Radicale -c user.email=radicale@localhost -c commit.gpgsign=false -c core.hooksPath=/dev/null";
+  hook = ''${git} add -A && (${git} diff --cached --quiet || ${gitAs} commit -q -m "radicale: change by %(user)s")'';
+  gitignore = pkgs.writeText "contacts-vdir.gitignore" ''
+    .Radicale.cache
+    .Radicale.lock
+    .Radicale.tmp-*
+  '';
+
   config' = pkgs.writeText "radicale.conf" ''
     [server]
     hosts = 127.0.0.1:${toString port}
@@ -64,7 +75,11 @@ let
     # second copy to drift. Radicale writes `.vcf` here and facto reads the
     # same bytes.
     filesystem_folder = ${vdir}
-
+    ${lib.optionalString cfg.history ''
+    # history: every change Radicale writes becomes one git commit in the vdir (Radicale runs the hook there, after each write).
+    # No user.name/email or signing from the user's global config: a server commit is not a person's signature.
+    hook = ${hook}
+    ''}
     [logging]
     # requestLog: info adds one line per request with the address the proxy forwarded for and the User-Agent (no headers, no
     # bodies; those are debug only), which contacts-syncs turns into device names.
@@ -111,6 +126,11 @@ in
     requestLogMaxBytes = lib.mkOption { type = lib.types.ints.positive; default = 10 * 1024 * 1024; description = "With requestLog: radicale.log is moved to radicale.log.1 once it passes this many bytes."; };
     tailscale = lib.mkOption { type = lib.types.str; default = "tailscale"; description = "The tailscale CLI contacts-syncs runs for `tailscale status --json`."; };
     port = lib.mkOption { type = lib.types.port; default = 5232; description = "Loopback port Radicale listens on (127.0.0.1 only; no auth, see the module header)."; };
+    history = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Keep the vdir as a git repository: Radicale's storage hook commits every change, and activation creates the repository (and a first commit of what is already there) if it is missing. The history stays local; back up the vdir, .git included, to keep it off the machine.";
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -119,10 +139,17 @@ in
     # turns its skip from "no vdir" into "no .vcf files" — a different and more
     # honest report of the same emptiness.
     home.activation.contactsVdir =
-      lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      lib.hm.dag.entryAfter [ "writeBoundary" ] (''
         $DRY_RUN_CMD mkdir -p ${lib.escapeShellArg vdir}
         $DRY_RUN_CMD mkdir -p ${lib.escapeShellArg stateDir}
-      '';
+      '' + lib.optionalString cfg.history ''
+        $DRY_RUN_CMD ${pkgs.coreutils}/bin/install -m 644 ${gitignore} ${lib.escapeShellArg "${vdir}/.gitignore"}
+        if [ ! -d ${lib.escapeShellArg "${vdir}/.git"} ]; then
+          $DRY_RUN_CMD ${git} -C ${lib.escapeShellArg vdir} init -q
+          $DRY_RUN_CMD ${git} -C ${lib.escapeShellArg vdir} add -A
+          $DRY_RUN_CMD ${gitAs} -C ${lib.escapeShellArg vdir} commit -q --allow-empty -m "contacts: history starts here"
+        fi
+      '');
 
     launchd.agents.radicale = {
       enable = true;
