@@ -40,6 +40,9 @@
           assert builtins.head logged.ProgramArguments == "/bin/sh" && lib.hasInfix "cap.awk" loggedSh && lib.hasInfix "-v max=4096" loggedSh;
           assert lib.hasInfix "out=/Users/t/.local/state/radicale/radicale.log" loggedSh && logged.StandardErrorPath == "/Users/t/.local/state/radicale/launchd.log";
           assert on.launchd.agents.radicale.config.StandardErrorPath == "/Users/t/.local/state/radicale/radicale.log";
+          # history adds the git init to the same activation entry, and only when on.
+          assert !(lib.hasInfix " init -q" on.home.activation.contactsVdir.data);
+          assert lib.hasInfix " init -q" (hm { programs.contacts = { enable = true; history = true; }; }).home.activation.contactsVdir.data;
           # vdir must be absolute: Radicale expands `~` and resolves relative paths itself, while the activation's quoted
           # `mkdir -p` does neither, so a `~` or relative vdir would split the store from the directory that gets created.
           assert lib.all (v: !(builtins.tryEval (hm { programs.contacts = { enable = true; vdir = v; }; }).programs.contacts.vdir).success) [ "~/Contacts" "Contacts" ];
