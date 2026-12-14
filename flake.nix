@@ -30,10 +30,16 @@
             on = hm { programs.contacts = { enable = true; port = 5299; }; };
             off = hm { };
             args = on.launchd.agents.radicale.config.ProgramArguments;
+            logged = (hm { programs.contacts = { enable = true; requestLog = true; requestLogMaxBytes = 4096; }; }).launchd.agents.radicale.config;
+            loggedSh = builtins.elemAt logged.ProgramArguments 2;
           in
           assert !(off.launchd.agents ? radicale && off.launchd.agents.radicale.enable) && !(off.home.activation ? contactsVdir);
           assert on.launchd.agents.radicale.config.KeepAlive == true;
           assert lib.hasInfix "/Users/t/.local/share/contacts" on.home.activation.contactsVdir.data;
+          # requestLog: Radicale's output goes through cap.awk into radicale.log (capped), and launchd's own file is elsewhere.
+          assert builtins.head logged.ProgramArguments == "/bin/sh" && lib.hasInfix "cap.awk" loggedSh && lib.hasInfix "-v max=4096" loggedSh;
+          assert lib.hasInfix "out=/Users/t/.local/state/radicale/radicale.log" loggedSh && logged.StandardErrorPath == "/Users/t/.local/state/radicale/launchd.log";
+          assert on.launchd.agents.radicale.config.StandardErrorPath == "/Users/t/.local/state/radicale/radicale.log";
           # vdir must be absolute: Radicale expands `~` and resolves relative paths itself, while the activation's quoted
           # `mkdir -p` does neither, so a `~` or relative vdir would split the store from the directory that gets created.
           assert lib.all (v: !(builtins.tryEval (hm { programs.contacts = { enable = true; vdir = v; }; }).programs.contacts.vdir).success) [ "~/Contacts" "Contacts" ];
@@ -41,10 +47,28 @@
             grep -qx 'hosts = 127.0.0.1:5299' ${builtins.elemAt args 2}
             grep -qx 'filesystem_folder = /Users/t/.local/share/contacts' ${builtins.elemAt args 2}
             grep -qx 'type = none' ${builtins.elemAt args 2}
+            grep -qx 'level = warning' ${builtins.elemAt args 2}
+            # the radicale command inside the requestLog pipe carries a config at level info
+            conf=$(printf '%s' ${lib.escapeShellArg loggedSh} | grep -o '/nix/store/[^ ]*-radicale.conf')
+            grep -qx 'level = info' "$conf"
             [ "$(grep -c '^hosts = ' ${builtins.elemAt args 2})" = 1 ] && ! grep -q '0\.0\.0\.0\|::' ${builtins.elemAt args 2}
             touch $out
           '';
       } // {
+        # contacts-syncs names each request's device from a saved Radicale log and `tailscale status --json` (nix/request-log/test),
+        # and cap.awk keeps a log under its cap, moving the full one to .1 and counting what is already on disk after a restart.
+        request-log = pkgs.runCommand "contacts-request-log" { nativeBuildInputs = [ pkgs.jq pkgs.gawk pkgs.bash ]; } ''
+          t=${./nix/request-log/test}
+          RADICALE_LOG=$t/radicale.log CONTACTS_SYNCS_STATUS=$t/status.json bash ${./nix/request-log/contacts-syncs.sh} > got
+          diff $t/expected.txt got
+          [ "$(RADICALE_LOG=$t/radicale.log CONTACTS_SYNCS_STATUS=$t/status.json bash ${./nix/request-log/contacts-syncs.sh} 2 | wc -l)" = 2 ]
+          for i in $(seq 1 10); do echo "line $i 0123456789"; done | LC_ALL=C awk -v out=log -v max=100 -f ${./nix/request-log/cap.awk}
+          [ "$(tail -n 1 log.1)" = "line 6 0123456789" ] && [ "$(wc -c < log)" = 73 ] && [ "$(tail -n 1 log)" = "line 10 0123456789" ]
+          # a restart counts the 73 bytes already in log: two more lines (38) cross 100 and rotate; counting from 0 would not
+          printf 'line 11 0123456789\nline 12 0123456789\n' | LC_ALL=C awk -v out=log -v max=100 -f ${./nix/request-log/cap.awk}
+          [ ! -e log ] && [ "$(tail -n 1 log.1)" = "line 12 0123456789" ]
+          touch $out
+        '';
         # Radicale starts on the rendered config shape and answers on loopback (any system with radicale).
         radicale-serves = pkgs.runCommand "contacts-radicale-serves" { nativeBuildInputs = [ pkgs.radicale pkgs.curl ]; } ''
           mkdir -p vdir

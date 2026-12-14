@@ -1,0 +1,5 @@
+[2026-12-13 18:51:22 -0500] [3743/Thread-1 (process_request_thread)] [INFO] REPORT request for '/bobby/contacts/' with depth '1' received from 127.0.0.1 (forwarded for '100.64.0.2') using 'macOS/26.7.1 (25H62) AddressBookCore/2632.400.11'
+[2026-12-13 18:51:22 -0500] [3743/Thread-1 (process_request_thread)] [INFO] Successful login: 'bobby'
+[2026-12-13 18:52:01 -0500] [3743/Thread-2 (process_request_thread)] [INFO] PUT request for '/bobby/contacts/abc.vcf' received from 127.0.0.1 (forwarded for 'fd7a:115c:a1e0::3') using 'iOS/26.2 (23C55) dataaccessd/1.0'
+[2026-12-13 18:53:00 -0500] [3743/Thread-3 (process_request_thread)] [INFO] GET request for '/.web/' received from 127.0.0.1 (forwarded for '100.99.9.9')
+[2026-12-13 18:54:00 -0500] [3743/Thread-4 (process_request_thread)] [INFO] PROPFIND request for '/bobby/' with depth '0' received from 127.0.0.1 using 'curl/8.0'

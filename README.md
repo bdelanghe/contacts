@@ -7,6 +7,9 @@ A local vCard store and a CardDAV server in front of it, as a Home Manager modul
 - **Radicale** on `127.0.0.1:<port>` (default 5232), storing into that same directory, so Contacts.app or a phone
   can write cards over CardDAV. Loopback only, so no auth; if it ever binds anything else it needs auth first.
 - `vdirsyncer` is installed, not wired: pulling an existing address book in is left to you.
+- **Which device synced** (`programs.contacts.requestLog`, default off): Radicale logs each request with the address the proxy
+  forwarded for and the User-Agent, capped at `requestLogMaxBytes` (10 MiB) plus one older file. `contacts-syncs [N]` prints the
+  last N requests with each address turned into its tailnet device name (`tailscale status --json`).
 
 ```nix
 inputs.contacts = { url = "github:bdelanghe/contacts"; inputs.nixpkgs.follows = "nixpkgs"; inputs.home-manager.follows = "home-manager"; };
@@ -16,4 +19,5 @@ programs.contacts.enable = true;
 
 ## Checks
 
-`nix flake check`: Radicale serves on loopback with the module's config shape; on macOS the module under Home Manager.
+`nix flake check`: Radicale serves on loopback with the module's config shape; on macOS the module under Home Manager;
+`contacts-syncs` and the log cap on saved fixtures (`nix/request-log/test`).
