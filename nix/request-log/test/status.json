@@ -1,0 +1,3 @@
+{"Self":{"HostName":"phobos","DNSName":"phobos.tail556f5b.ts.net.","TailscaleIPs":["100.64.0.1","fd7a:115c:a1e0::1"]},
+ "Peer":{"k1":{"HostName":"Orthrus","DNSName":"orthrus.tail556f5b.ts.net.","TailscaleIPs":["100.64.0.2","fd7a:115c:a1e0::2"]},
+         "k2":{"HostName":"localhost","DNSName":"bobbys-iphone.tail556f5b.ts.net.","TailscaleIPs":["100.64.0.3","fd7a:115c:a1e0::3"]}}}

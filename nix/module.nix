@@ -66,8 +66,26 @@ let
     filesystem_folder = ${vdir}
 
     [logging]
-    level = warning
+    # requestLog: info adds one line per request with the address the proxy forwarded for and the User-Agent (no headers, no
+    # bodies; those are debug only), which contacts-syncs turns into device names.
+    level = ${if cfg.requestLog then "info" else "warning"}
   '';
+
+  logFile = "${stateDir}/radicale.log";
+  radicaleCmd = [ "${pkgs.radicale}/bin/radicale" "--config" "${config'}" ];
+  # requestLog: launchd's StandardErrorPath only grows, and at info Radicale writes a line for every sync poll of every device.
+  # So Radicale's output runs through cap.awk, which keeps radicale.log under requestLogMaxBytes and the one before it as .1.
+  cappedCmd = [ "/bin/sh" "-c" ''${lib.escapeShellArgs radicaleCmd} 2>&1 | LC_ALL=C ${pkgs.gawk}/bin/awk -v out=${lib.escapeShellArg logFile} -v max=${toString cfg.requestLogMaxBytes} -f ${./request-log/cap.awk}'' ];
+
+  contactsSyncs = pkgs.writeShellApplication {
+    name = "contacts-syncs";
+    runtimeInputs = [ pkgs.jq pkgs.gawk pkgs.gnugrep pkgs.coreutils ];
+    text = ''
+      : "''${RADICALE_LOG:=${logFile}}"
+      : "''${TAILSCALE:=${cfg.tailscale}}"
+      export RADICALE_LOG TAILSCALE
+    '' + builtins.readFile ./request-log/contacts-syncs.sh;
+  };
 in
 {
   options.programs.contacts = {
@@ -85,6 +103,13 @@ in
       default = false;
       description = "Take the user from the X-Remote-User header a reverse proxy sets (Radicale's http_x_remote_user), so the web page signs in without a form. Only behind a proxy that sets or strips that header on every request.";
     };
+    requestLog = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Log every request at info: the address the proxy forwarded for and the User-Agent. `contacts-syncs` then names the device each request came from (its tailnet name). The log is capped at requestLogMaxBytes, plus the one before it.";
+    };
+    requestLogMaxBytes = lib.mkOption { type = lib.types.ints.positive; default = 10 * 1024 * 1024; description = "With requestLog: radicale.log is moved to radicale.log.1 once it passes this many bytes."; };
+    tailscale = lib.mkOption { type = lib.types.str; default = "tailscale"; description = "The tailscale CLI contacts-syncs runs for `tailscale status --json`."; };
     port = lib.mkOption { type = lib.types.port; default = 5232; description = "Loopback port Radicale listens on (127.0.0.1 only; no auth, see the module header)."; };
   };
 
@@ -105,19 +130,16 @@ in
       # the wait4path guard buys nothing and costs a Login Items row reading `sh`.
       waitForNixStore = false;
       config = {
-        ProgramArguments = [
-          "${pkgs.radicale}/bin/radicale"
-          "--config"
-          "${config'}"
-        ];
+        ProgramArguments = if cfg.requestLog then cappedCmd else radicaleCmd;
         # Resident: a CardDAV server that is not listening is not a server.
         RunAtLoad = true;
         KeepAlive = true;
         # Bounds a crash loop — a bad config would otherwise respawn as fast as
         # launchd can fork.
         ThrottleInterval = 30;
-        StandardOutPath = "${stateDir}/radicale.log";
-        StandardErrorPath = "${stateDir}/radicale.log";
+        # With requestLog, cap.awk owns radicale.log; launchd's file then only catches what the pipe itself prints.
+        StandardOutPath = if cfg.requestLog then "${stateDir}/launchd.log" else logFile;
+        StandardErrorPath = if cfg.requestLog then "${stateDir}/launchd.log" else logFile;
       };
     };
 
@@ -126,6 +148,6 @@ in
     # book in. Declaring a sync target would mean choosing a remote and storing
     # its credential, which is the decision this module exists to avoid making
     # on the user's behalf.
-    home.packages = [ pkgs.vdirsyncer ];
+    home.packages = [ pkgs.vdirsyncer ] ++ lib.optional cfg.requestLog contactsSyncs;
   };
 }
