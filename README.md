@@ -3,9 +3,9 @@
 A local vCard store and a CardDAV server in front of it, as a Home Manager module (launchd, macOS).
 
 - **The vdir** (`programs.contacts.vdir`, default `~/.local/share/contacts`): a directory of `.vcf` files (RFC 6350).
-  Anything that ingests contacts reads it directly: no server, API or credential.
-- **Radicale** on `127.0.0.1:<port>` (default 5232), storing into that same directory, so Contacts.app or a phone
-  can write cards over CardDAV. Loopback only, so no auth; if it ever binds anything else it needs auth first.
+  Anything that ingests contacts reads it directly, subfolders included: no server, API or credential.
+- **Radicale** on `127.0.0.1:<port>` (default 5232), storing into that same directory (its cards are under
+  `collection-root/`), so Contacts.app or a phone can write cards over CardDAV. Loopback only, so no auth; if it ever binds anything else it needs auth first.
 - `vdirsyncer` is installed, not wired: pulling an existing address book in is left to you.
 - **Which device synced** (`programs.contacts.requestLog`, default off): Radicale logs each request with the address the proxy
   forwarded for and the User-Agent, capped at `requestLogMaxBytes` (10 MiB) plus one older file. `contacts-syncs [N]` prints the
