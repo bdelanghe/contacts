@@ -73,11 +73,13 @@
             DRY_RUN_CMD= bash -eu activation
             vdir=$HOME/.local/share/contacts
             ${builtins.head args} --config conf & pid=$!
+            # also when a step fails: a server left running would keep the build from ending
+            trap 'kill $pid' EXIT
             for i in $(seq 1 50); do curl -sf -o /dev/null http://127.0.0.1:5234/.web/ && break; sleep 0.2; done
 
             book=http://127.0.0.1:5234/t/contacts
             card=collection-root/t/contacts/made-up.vcf
-            dav() { curl -sS --fail -u t:none "$@"; }
+            dav() { curl -sS --fail --max-time 20 -u t:none "$@"; }
             dav -X MKCOL -H 'Content-Type: application/xml' --data '<mkcol xmlns="DAV:" xmlns:C="urn:ietf:params:xml:ns:carddav"><set><prop><resourcetype><collection/><C:addressbook/></resourcetype></prop></set></mkcol>' $book/
             printf 'BEGIN:VCARD\r\nVERSION:3.0\r\nUID:made-up\r\nFN:Made Up\r\nN:Up;Made;;;\r\nEMAIL:made.up@example.com\r\nEND:VCARD\r\n' > new.vcf
             dav -T new.vcf -H 'Content-Type: text/vcard' $book/made-up.vcf
@@ -94,7 +96,6 @@
             dav -T back.vcf -H 'Content-Type: text/vcard' $book/made-up.vcf
             dav $book/made-up.vcf | diff before.vcf - || fail "the card that came back is not the card that was deleted"
             [ -z "$(git -C "$vdir" status --porcelain)" ] || fail "history does not have the card that came back"
-            kill $pid
             touch $out
           '';
       }) // {
