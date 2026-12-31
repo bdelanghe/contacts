@@ -5,6 +5,7 @@
 # script turns each address into the device's tailnet name, using `tailscale status --json`, and prints
 #   time  device  method  path  user-agent
 # for the last N requests (default 40). An address the tailnet does not know right now prints as itself.
+# With no request in the log it prints "No sync was seen".
 #
 # usage: contacts-syncs [N]
 # env:   RADICALE_LOG (the log), TAILSCALE (the CLI), CONTACTS_SYNCS_STATUS (a saved `tailscale status --json`, for tests)
@@ -24,8 +25,12 @@ printf '%s' "$status" | jq -r > "$nodes" '
   | (if $dns != "" then $dns else .HostName end) as $name
   | (.TailscaleIPs // [])[] | "\(.)\t\($name)"'
 
-{ [ -f "$log.1" ] && cat "$log.1"; [ -f "$log" ] && cat "$log"; true; } \
-  | grep -F ' request for ' | grep -F ' received from ' | tail -n "$n" \
+# grep answers 1 when no line matches: that is an answer here, not an error.
+seen=$({ [ -f "$log.1" ] && cat "$log.1"; [ -f "$log" ] && cat "$log"; true; } \
+  | { grep -F ' request for ' | grep -F ' received from ' || [ $? = 1 ]; })
+if [ -z "$seen" ]; then echo "No sync was seen"; exit 0; fi
+
+printf '%s\n' "$seen" | tail -n "$n" \
   | LC_ALL=C awk -F '\t' '
       FNR == NR { if ($1 != "") name[$1] = $2; next }
       {

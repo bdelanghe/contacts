@@ -106,6 +106,13 @@
           RADICALE_LOG=$t/radicale.log CONTACTS_SYNCS_STATUS=$t/status.json bash ${./nix/request-log/contacts-syncs.sh} > got
           diff $t/expected.txt got
           [ "$(RADICALE_LOG=$t/radicale.log CONTACTS_SYNCS_STATUS=$t/status.json bash ${./nix/request-log/contacts-syncs.sh} 2 | wc -l)" = 2 ]
+          # with no request in the log, or no log at all, it says so and ends well
+          grep -v ' request for ' $t/radicale.log > quiet.log
+          for l in quiet.log no-such.log; do
+            echo "contacts-syncs on $l"
+            RADICALE_LOG=$l CONTACTS_SYNCS_STATUS=$t/status.json bash ${./nix/request-log/contacts-syncs.sh} > got
+            echo "No sync was seen" | diff - got
+          done
           for i in $(seq 1 10); do echo "line $i 0123456789"; done | LC_ALL=C awk -v out=log -v max=100 -f ${./nix/request-log/cap.awk}
           [ "$(tail -n 1 log.1)" = "line 6 0123456789" ] && [ "$(wc -c < log)" = 73 ] && [ "$(tail -n 1 log)" = "line 10 0123456789" ]
           # a restart counts the 73 bytes already in log: two more lines (38) cross 100 and rotate; counting from 0 would not
