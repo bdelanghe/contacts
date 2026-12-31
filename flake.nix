@@ -134,6 +134,11 @@
             RADICALE_LOG=$l CONTACTS_SYNCS_STATUS=$t/status.json bash ${./nix/request-log/contacts-syncs.sh} > got
             echo "No sync was seen" | diff - got
           done
+          # tailscale gives no addresses: the request still prints, with its address as it is
+          echo '{"Self":{"HostName":"made-up","TailscaleIPs":null}}' > no-addresses.json
+          echo "[2026-01-02 03:04:05 +0000] [1/Thread-1] [INFO] GET request for '/made-up/' received from 127.0.0.1 (forwarded for '192.0.2.7') using 'made-up/1.0'" > one.log
+          RADICALE_LOG=one.log CONTACTS_SYNCS_STATUS=no-addresses.json bash ${./nix/request-log/contacts-syncs.sh} > got
+          echo "2026-01-02 03:04:05  192.0.2.7  GET  /made-up/  made-up/1.0" | diff - got
           for i in $(seq 1 10); do echo "line $i 0123456789"; done | LC_ALL=C awk -v out=log -v max=100 -f ${./nix/request-log/cap.awk}
           [ "$(tail -n 1 log.1)" = "line 6 0123456789" ] && [ "$(wc -c < log)" = 73 ] && [ "$(tail -n 1 log)" = "line 10 0123456789" ]
           # a restart counts the 73 bytes already in log: two more lines (38) cross 100 and rotate; counting from 0 would not
