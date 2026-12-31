@@ -19,12 +19,12 @@
     {
       homeManagerModules.default = import ./nix/module.nix;
 
-      checks = forAll (pkgs: lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin (let
+      checks = forAll (pkgs: let
         hm = extra: (home-manager.lib.homeManagerConfiguration {
           inherit pkgs;
           modules = [ self.homeManagerModules.default { home = { username = "t"; homeDirectory = "/Users/t"; stateVersion = "24.11"; }; } extra ];
         }).config;
-      in {
+      in lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
         # Under Home Manager: nothing by default; on, Radicale bound to loopback only, storing into the vdir, and the vdir created at activation.
         module-eval =
           let
@@ -98,7 +98,28 @@
             [ -z "$(git -C "$vdir" status --porcelain)" ] || fail "history does not have the card that came back"
             touch $out
           '';
-      }) // {
+      } // {
+        # history: each commit names the user exactly as they signed in, here one with a space. The module's own activation, config
+        # and Radicale, with only the home folder replaced; no launchd is needed, so this runs on Linux too.
+        history-names-the-user =
+          let
+            on = hm { programs.contacts = { enable = true; history = true; port = 5235; }; };
+            args = on.launchd.agents.radicale.config.ProgramArguments;
+          in
+          pkgs.runCommand "contacts-history-names-the-user" { nativeBuildInputs = [ pkgs.curl pkgs.git ]; } ''
+            export HOME=$PWD/home
+            substitute ${pkgs.writeText "contacts-activation" on.home.activation.contactsVdir.data} activation --replace-fail /Users/t "$HOME"
+            substitute ${builtins.elemAt args 2} conf --replace-fail /Users/t "$HOME"
+            DRY_RUN_CMD= bash -eu activation
+            ${builtins.head args} --config conf & pid=$!
+            trap 'kill $pid' EXIT
+            for i in $(seq 1 50); do curl -sf -o /dev/null http://127.0.0.1:5235/.web/ && break; sleep 0.2; done
+
+            curl -sS --fail --max-time 20 -u 'Made Up:none' -X MKCOL -H 'Content-Type: application/xml' --data '<mkcol xmlns="DAV:" xmlns:C="urn:ietf:params:xml:ns:carddav"><set><prop><resourcetype><collection/><C:addressbook/></resourcetype></prop></set></mkcol>' http://127.0.0.1:5235/Made%20Up/contacts/
+            got=$(git -C "$HOME/.local/share/contacts" log -1 --format=%s)
+            [ "$got" = "radicale: change by Made Up" ] || { echo "history-names-the-user: the last commit says: $got" >&2; exit 1; }
+            touch $out
+          '';
         # contacts-syncs names each request's device from a saved Radicale log and `tailscale status --json` (nix/request-log/test),
         # and cap.awk keeps a log under its cap, moving the full one to .1 and counting what is already on disk after a restart.
         request-log = pkgs.runCommand "contacts-request-log" { nativeBuildInputs = [ pkgs.jq pkgs.gawk pkgs.bash ]; } ''
