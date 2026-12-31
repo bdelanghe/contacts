@@ -32,7 +32,7 @@ if [ -z "$seen" ]; then echo "No sync was seen"; exit 0; fi
 
 printf '%s\n' "$seen" | tail -n "$n" \
   | LC_ALL=C awk -F '\t' '
-      FNR == NR { if ($1 != "") name[$1] = $2; next }
+      FILENAME == ARGV[1] { if ($1 != "") name[$1] = $2; next }
       {
         t = substr($0, 2, 19)
         m = $0; sub(/^[^]]*\] \[[^]]*\] \[INFO\] /, "", m); split(m, w, " "); method = w[1]
