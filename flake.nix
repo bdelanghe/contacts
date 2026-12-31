@@ -19,14 +19,15 @@
     {
       homeManagerModules.default = import ./nix/module.nix;
 
-      checks = forAll (pkgs: lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
+      checks = forAll (pkgs: lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin (let
+        hm = extra: (home-manager.lib.homeManagerConfiguration {
+          inherit pkgs;
+          modules = [ self.homeManagerModules.default { home = { username = "t"; homeDirectory = "/Users/t"; stateVersion = "24.11"; }; } extra ];
+        }).config;
+      in {
         # Under Home Manager: nothing by default; on, Radicale bound to loopback only, storing into the vdir, and the vdir created at activation.
         module-eval =
           let
-            hm = extra: (home-manager.lib.homeManagerConfiguration {
-              inherit pkgs;
-              modules = [ self.homeManagerModules.default { home = { username = "t"; homeDirectory = "/Users/t"; stateVersion = "24.11"; }; } extra ];
-            }).config;
             on = hm { programs.contacts = { enable = true; port = 5299; }; };
             off = hm { };
             args = on.launchd.agents.radicale.config.ProgramArguments;
@@ -57,7 +58,46 @@
             [ "$(grep -c '^hosts = ' ${builtins.elemAt args 2})" = 1 ] && ! grep -q '0\.0\.0\.0\|::' ${builtins.elemAt args 2}
             touch $out
           '';
-      } // {
+        # history: the module's own activation, config and Radicale (only the home folder is replaced) write, delete and bring back
+        # a made-up card. Radicale only logs a hook that fails, so the check asks git, not Radicale, whether each change was kept.
+        history-brings-back =
+          let
+            on = hm { programs.contacts = { enable = true; history = true; port = 5234; }; };
+            args = on.launchd.agents.radicale.config.ProgramArguments;
+          in
+          pkgs.runCommand "contacts-history-brings-back" { nativeBuildInputs = [ pkgs.curl pkgs.git ]; } ''
+            fail() { echo "history-brings-back: $1" >&2; exit 1; }
+            export HOME=$PWD/home
+            substitute ${pkgs.writeText "contacts-activation" on.home.activation.contactsVdir.data} activation --replace-fail /Users/t "$HOME"
+            substitute ${builtins.elemAt args 2} conf --replace-fail /Users/t "$HOME"
+            DRY_RUN_CMD= bash -eu activation
+            vdir=$HOME/.local/share/contacts
+            ${builtins.head args} --config conf & pid=$!
+            for i in $(seq 1 50); do curl -sf -o /dev/null http://127.0.0.1:5234/.web/ && break; sleep 0.2; done
+
+            book=http://127.0.0.1:5234/t/contacts
+            card=collection-root/t/contacts/made-up.vcf
+            dav() { curl -sS --fail -u t:none "$@"; }
+            dav -X MKCOL -H 'Content-Type: application/xml' --data '<mkcol xmlns="DAV:" xmlns:C="urn:ietf:params:xml:ns:carddav"><set><prop><resourcetype><collection/><C:addressbook/></resourcetype></prop></set></mkcol>' $book/
+            printf 'BEGIN:VCARD\r\nVERSION:3.0\r\nUID:made-up\r\nFN:Made Up\r\nN:Up;Made;;;\r\nEMAIL:made.up@example.com\r\nEND:VCARD\r\n' > new.vcf
+            dav -T new.vcf -H 'Content-Type: text/vcard' $book/made-up.vcf
+            dav $book/made-up.vcf > before.vcf
+            grep -q 'made.up@example.com' before.vcf || fail "the card was not stored"
+            git -C "$vdir" cat-file -e "HEAD:$card" || fail "the card was written, but history does not have it"
+
+            dav -o /dev/null -X DELETE $book/made-up.vcf
+            [ ! -e "$vdir/$card" ] || fail "the card was not deleted"
+            gone=$(git -C "$vdir" log -1 --diff-filter=D --format=%H -- "$card")
+            [ -n "$gone" ] || fail "the card was deleted, but history does not say so"
+
+            git -C "$vdir" show "$gone^:$card" > back.vcf
+            dav -T back.vcf -H 'Content-Type: text/vcard' $book/made-up.vcf
+            dav $book/made-up.vcf | diff before.vcf - || fail "the card that came back is not the card that was deleted"
+            [ -z "$(git -C "$vdir" status --porcelain)" ] || fail "history does not have the card that came back"
+            kill $pid
+            touch $out
+          '';
+      }) // {
         # contacts-syncs names each request's device from a saved Radicale log and `tailscale status --json` (nix/request-log/test),
         # and cap.awk keeps a log under its cap, moving the full one to .1 and counting what is already on disk after a restart.
         request-log = pkgs.runCommand "contacts-request-log" { nativeBuildInputs = [ pkgs.jq pkgs.gawk pkgs.bash ]; } ''

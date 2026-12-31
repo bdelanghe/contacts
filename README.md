@@ -19,5 +19,6 @@ programs.contacts.enable = true;
 
 ## Checks
 
-`nix flake check`: Radicale serves on loopback with the module's config shape; on macOS the module under Home Manager;
+`nix flake check`: Radicale serves on loopback with the module's config shape; on macOS the module under Home Manager,
+and with `history` a made-up card written, deleted and brought back from git;
 `contacts-syncs` and the log cap on saved fixtures (`nix/request-log/test`).
