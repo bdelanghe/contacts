@@ -55,7 +55,8 @@
             # the radicale command inside the requestLog pipe carries a config at level info
             conf=$(printf '%s' ${lib.escapeShellArg loggedSh} | grep -o '/nix/store/[^ ]*-radicale.conf')
             grep -qx 'level = info' "$conf"
-            [ "$(grep -c '^hosts = ' ${builtins.elemAt args 2})" = 1 ] && ! grep -q '0\.0\.0\.0\|::' ${builtins.elemAt args 2}
+            [ "$(grep -c '^hosts = ' ${builtins.elemAt args 2})" = 1 ]
+            if grep -q '0\.0\.0\.0\|::' ${builtins.elemAt args 2}; then echo "Radicale is not on loopback only" >&2; exit 1; fi
             touch $out
           '';
         # history: the module's own activation, config and Radicale (only the home folder is replaced) write, delete and bring back
@@ -140,10 +141,14 @@
           RADICALE_LOG=one.log CONTACTS_SYNCS_STATUS=no-addresses.json bash ${./nix/request-log/contacts-syncs.sh} > got
           echo "2026-01-02 03:04:05  192.0.2.7  GET  /made-up/  made-up/1.0" | diff - got
           for i in $(seq 1 10); do echo "line $i 0123456789"; done | LC_ALL=C awk -v out=log -v max=100 -f ${./nix/request-log/cap.awk}
-          [ "$(tail -n 1 log.1)" = "line 6 0123456789" ] && [ "$(wc -c < log)" = 73 ] && [ "$(tail -n 1 log)" = "line 10 0123456789" ]
+          # one test per line: inside an `&&` chain only the last one can stop the build
+          [ "$(tail -n 1 log.1)" = "line 6 0123456789" ]
+          [ "$(wc -c < log)" = 73 ]
+          [ "$(tail -n 1 log)" = "line 10 0123456789" ]
           # a restart counts the 73 bytes already in log: two more lines (38) cross 100 and rotate; counting from 0 would not
           printf 'line 11 0123456789\nline 12 0123456789\n' | LC_ALL=C awk -v out=log -v max=100 -f ${./nix/request-log/cap.awk}
-          [ ! -e log ] && [ "$(tail -n 1 log.1)" = "line 12 0123456789" ]
+          [ ! -e log ]
+          [ "$(tail -n 1 log.1)" = "line 12 0123456789" ]
           touch $out
         '';
         # Radicale starts on the rendered config shape and answers on loopback (any system with radicale).
