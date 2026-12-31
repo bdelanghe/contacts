@@ -52,7 +52,7 @@ let
   # Radicale formats the hook with %, so the command must not contain a bare %.
   git = "${pkgs.git}/bin/git";
   gitAs = "${git} -c user.name=Radicale -c user.email=radicale@localhost -c commit.gpgsign=false -c core.hooksPath=/dev/null";
-  hook = ''${git} add -A && (${git} diff --cached --quiet || ${gitAs} commit -q --no-such-flag -m "radicale: change by %(user)s")'';
+  hook = ''${git} add -A && (${git} diff --cached --quiet || ${gitAs} commit -q -m "radicale: change by %(user)s")'';
   gitignore = pkgs.writeText "contacts-vdir.gitignore" ''
     .Radicale.cache
     .Radicale.lock
